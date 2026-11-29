@@ -48,12 +48,18 @@ body{
 .header__profile{width:42px; height:42px; border-radius:50%; border:2px solid var(--gold); padding:2px; background:transparent; overflow:hidden; cursor:pointer; flex-shrink:0;}
 .header__profile img{width:100%; height:100%; border-radius:50%; object-fit:cover; display:block;}
 
-/* TABS */
-.tabs{display:flex; gap:0.5rem; padding:0.75rem 1.1rem; overflow-x:auto; flex-shrink:0; scrollbar-width:none; background:var(--bg); transition:background 0.3s;}
+/* TABS & SEARCH */
+.controls-container{padding:0.75rem 1.1rem; background:var(--bg); flex-shrink:0; display:flex; flex-direction:column; gap:0.75rem; transition:background 0.3s;}
+.tabs{display:flex; gap:0.5rem; overflow-x:auto; scrollbar-width:none;}
 .tabs::-webkit-scrollbar{display:none}
 .tab{padding:0.55rem 1.1rem; border-radius:100px; border:1px solid var(--border); background:transparent; color:var(--text-muted); font-family:inherit; font-size:0.85rem; font-weight:600; white-space:nowrap; cursor:pointer; transition:all 0.25s cubic-bezier(0.16,1,0.3,1);}
 .tab.active{background:var(--accent); color:#fff; border-color:var(--accent); box-shadow:0 4px 12px rgba(46,125,50,0.2);}
 .tab:active{transform:scale(0.95)}
+
+.search-bar{position:relative; display:flex; align-items:center;}
+.search-input{width:100%; padding:0.8rem 1rem 0.8rem 2.5rem; border-radius:12px; border:1px solid var(--border); background:var(--card); color:var(--text); font-family:inherit; font-size:0.95rem; outline:none; transition:border-color 0.2s;}
+.search-input:focus{border-color:var(--accent);}
+.search-icon{position:absolute; left:0.8rem; font-size:1rem; opacity:0.5; pointer-events:none;}
 
 /* CONTENT */
 .content{flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:0 1.1rem 1.5rem; scroll-behavior:smooth;}
@@ -109,10 +115,11 @@ body{
 .stat__val{font-family:'Playfair Display',serif; font-size:1.3rem; font-weight:600; color:var(--accent);}
 .stat__lbl{font-size:0.7rem; color:var(--text-muted); margin-top:0.3rem; text-transform:uppercase;}
 .profile-info{background:var(--card); border-radius:16px; border:1px solid var(--border); overflow:hidden; margin-bottom:1.2rem;}
-.info-row{display:flex; justify-content:space-between; padding:0.85rem 1rem; font-size:0.88rem; border-bottom:1px solid var(--border);}
+.info-row{display:flex; justify-content:space-between; padding:0.85rem 1rem; font-size:0.88rem; border-bottom:1px solid var(--border); align-items: center;}
 .info-row:last-child{border-bottom:none}
 .info-row span:first-child{color:var(--text-muted)}
 .info-row span:last-child{font-weight:600; text-align:right}
+.support-link{color:var(--accent); text-decoration:none; background:var(--bg-2); padding:0.3rem 0.8rem; border-radius:100px; font-weight:700; font-size:0.85rem;}
 
 /* BOTTOM NAV */
 .bottom-nav{display:flex; justify-content:space-around; background:var(--bg); border-top:1px solid var(--border); padding:0.5rem 0.5rem calc(0.5rem + var(--safe-bottom)); flex-shrink:0;}
@@ -150,7 +157,15 @@ body{
     </button>
   </header>
 
-  <div class="tabs" id="tabs"></div>
+  <!-- Блок табов и поиска -->
+  <div class="controls-container" id="controlsContainer">
+    <div class="tabs" id="tabs"></div>
+    <div class="search-bar" id="searchContainer">
+      <span class="search-icon">🔍</span>
+      <input type="text" class="search-input" id="searchInput" placeholder="Поиск товара (например, витамин C)...">
+    </div>
+  </div>
+
   <main class="content" id="content"></main>
 
   <nav class="bottom-nav">
@@ -190,7 +205,7 @@ function hapticError() { try { tg?.HapticFeedback?.notificationOccurred('error')
 
 const tgUser = tg?.initDataUnsafe?.user;
 const state = {
-  view: 'menu', category: 'all', cart: [],
+  view: 'menu', category: 'all', searchQuery: '', cart: [],
   orders: JSON.parse(localStorage.getItem('gw_orders') || '[]'),
   user: tgUser || { first_name: 'Гость', username: 'guest' }
 };
@@ -203,7 +218,6 @@ async function initApp() {
     const resp = await fetch('products.json');
     products = await resp.json();
     
-    // Собираем уникальные категории из товаров
     const catSet = new Set();
     products.forEach(p => {
       if (p.categories && p.categories.length > 0) catSet.add(p.categories[0]);
@@ -215,7 +229,6 @@ async function initApp() {
     setView('menu');
     updateCartBadge();
     
-    // Настройка юзера
     const avatar = state.user.photo_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(state.user.first_name || 'G')}&background=2e7d32&color=fff&size=100`;
     document.getElementById('userAvatar').src = avatar;
     const hour = new Date().getHours();
@@ -266,24 +279,43 @@ function renderTabs() {
   document.getElementById('tabs').innerHTML = categories.map(c => `<button class="tab ${state.category === c.id ? 'active' : ''}" data-cat="${c.id}">${c.name}</button>`).join('');
 }
 
-function renderMenu() {
-  const filtered = state.category === 'all' ? products : products.filter(p => p.categories && p.categories.includes(state.category));
-  document.getElementById('content').innerHTML = `
-    <div class="menu-grid">
-      ${filtered.map(p => `
-        <div class="product">
-          <div class="product__img"><img src="${p.img || 'https://via.placeholder.com/300'}" referrerpolicy="no-referrer" loading="lazy"></div>
-          <div class="product__body">
-            <div class="product__name">${p.name}</div>
-            <div class="product__footer">
-              <span class="product__price">${p.price.toFixed(2)}<small>BYN</small></span>
-              <button class="product__add" data-add="${p.id}">+</button>
-            </div>
-          </div>
+// Рендер сетки товаров с учетом поиска
+function updateProductGrid() {
+  const filtered = products.filter(p => {
+    // Фильтр по категории
+    const matchCat = state.category === 'all' || (p.categories && p.categories.includes(state.category));
+    // Фильтр по поиску
+    const matchSearch = p.name.toLowerCase().includes(state.searchQuery.toLowerCase());
+    return matchCat && matchSearch;
+  });
+
+  const grid = document.getElementById('menuGrid');
+  if (!grid) return;
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `<div style="grid-column: 1/-1; text-align: center; padding: 3rem 1rem; color: var(--text-muted);">По запросу «${state.searchQuery}» ничего не найдено 😔</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map(p => `
+    <div class="product">
+      <div class="product__img"><img src="${p.img || 'https://via.placeholder.com/300'}" referrerpolicy="no-referrer" loading="lazy"></div>
+      <div class="product__body">
+        <div class="product__name">${p.name}</div>
+        <div class="product__footer">
+          <span class="product__price">${p.price.toFixed(2)}<small>BYN</small></span>
+          <button class="product__add" data-add="${p.id}">+</button>
         </div>
-      `).join('')}
+      </div>
     </div>
+  `).join('');
+}
+
+function renderMenu() {
+  document.getElementById('content').innerHTML = `
+    <div class="menu-grid" id="menuGrid"></div>
   `;
+  updateProductGrid();
 }
 
 function renderCart() {
@@ -344,7 +376,12 @@ function renderProfile() {
     </div>
     <div class="profile-info">
       <div class="info-row"><span>Компания</span><span>Greenway Global</span></div>
-      <div class="info-row"><span>Поддержка</span><span>@greenway_support</span></div>
+      <div class="info-row">
+        <span>Поддержка</span>
+        <span>
+          <a href="https://t.me/yuliasuntseva" class="support-link" onclick="if(window.Telegram){window.Telegram.WebApp.openTelegramLink('https://t.me/yuliasuntseva'); return false;}">@yuliasuntseva</a>
+        </span>
+      </div>
     </div>
     ${tg ? `<button class="btn" style="background:transparent;color:var(--text);border:1px solid var(--border);box-shadow:none" data-close>Закрыть</button>` : ''}
   `;
@@ -353,11 +390,19 @@ function renderProfile() {
 function setView(view) {
   state.view = view; haptic('light');
   document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === view));
-  document.getElementById('tabs').style.display = view === 'menu' ? 'flex' : 'none';
+  
+  const controls = document.getElementById('controlsContainer');
+  if (view === 'menu') {
+    controls.style.display = 'flex';
+  } else {
+    controls.style.display = 'none';
+  }
+
   if (view === 'menu') renderMenu();
   else if (view === 'cart') renderCart();
   else if (view === 'orders') renderOrders();
   else if (view === 'profile') renderProfile();
+  
   document.getElementById('content').scrollTop = 0;
 }
 
@@ -372,7 +417,7 @@ function placeOrder() {
   state.orders.unshift(order); saveOrders();
   state.cart = []; updateCartBadge(); hapticSuccess();
 
-  // !!! ВАЖНО: ЗАМЕНИТЕ ССЫЛКУ НА ВАШ НОВЫЙ CLOUDFLARE WORKER ДЛЯ GREENWAY !!!
+  // ВАША ССЫЛКА НА CLOUDFLARE WORKER
   const WORKER_URL = 'https://greenwaybot.artemsuncev81.workers.dev'; 
   
   const username = state.user.username ? '@' + state.user.username : (state.user.first_name || 'Гость');
@@ -389,11 +434,22 @@ function placeOrder() {
   } else { alert(message); setView('orders'); }
 }
 
+// Обработка поиска
+document.getElementById('searchInput').addEventListener('input', (e) => {
+  state.searchQuery = e.target.value;
+  if (state.view === 'menu') updateProductGrid();
+});
+
 document.addEventListener('click', (e) => {
   if (e.target.closest('[data-add]')) addToCart(+e.target.closest('[data-add]').dataset.add);
   else if (e.target.closest('[data-plus]')) addToCart(+e.target.closest('[data-plus]').dataset.plus);
   else if (e.target.closest('[data-minus]')) removeFromCart(+e.target.closest('[data-minus]').dataset.minus);
-  else if (e.target.closest('[data-cat]')) { state.category = e.target.closest('[data-cat]').dataset.cat; haptic('light'); renderTabs(); renderMenu(); }
+  else if (e.target.closest('[data-cat]')) { 
+    state.category = e.target.closest('[data-cat]').dataset.cat; 
+    haptic('light'); 
+    renderTabs(); 
+    if (state.view === 'menu') updateProductGrid(); 
+  }
   else if (e.target.closest('.nav-item[data-view]')) setView(e.target.closest('.nav-item[data-view]').dataset.view);
   else if (e.target.closest('#profileBtn')) setView('profile');
   else if (e.target.closest('[data-goto]')) setView(e.target.closest('[data-goto]').dataset.goto);
